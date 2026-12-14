@@ -23,6 +23,7 @@ namespace YooAsset.Editor
             {
                 // Deletes the build cache directory.
                 UnityEditor.Build.Pipeline.Utilities.BuildCache.PurgeCache(false);
+                SourceBundleHash.Cache.DeleteFile(TaskSourceHashNames.GetDefaultCacheFilePath());
                 DeletePackageRootDirectory(buildParameters);
             }
 

@@ -17,6 +17,8 @@ namespace YooAsset.Editor
     {
         /// <summary>源输入证据文件，随补丁目录一起部署。</summary>
         internal const string EvidenceFileName = "source-inputs.json";
+        /// <summary>本机增量免重读缓存文件名（仅存当前工程 Library 目录，不进版本库与发布包）。</summary>
+        internal const string DefaultCacheFileName = "SourceBundleHashCache.v1.bin";
         /// <summary>本次同步构建独占的真实源捕获。</summary>
         private readonly SourceCapture m_Capture;
 
@@ -24,6 +26,13 @@ namespace YooAsset.Editor
         internal TaskSourceHashNames(SourceCapture capture)
         {
             m_Capture = capture;
+        }
+
+        /// <summary>获取当前 Unity 工程 Library 下的源哈希增量缓存路径。</summary>
+        internal static string GetDefaultCacheFilePath()
+        {
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            return Path.Combine(projectRoot, "Library", DefaultCacheFileName);
         }
 
         /// <summary>源码 hash 名称 finalization；所有冲突先检查，再写原官方清单与报告。</summary>
@@ -41,7 +50,12 @@ namespace YooAsset.Editor
                     throw new InvalidOperationException("Bundle has no captured original source inputs: " + bundle.BundleName);
                 inputs.Add(bundle.BundleName, sources);
             }
-            Dictionary<string, string> names = SourceBundleHash.CreateBundleNames(inputs);
+            string cachePath = GetDefaultCacheFilePath();
+            if (parameters.ClearBuildCacheFiles)
+                SourceBundleHash.Cache.DeleteFile(cachePath);
+            SourceBundleHash.Cache cache = SourceBundleHash.Cache.LoadOrCreate(cachePath, BuildLogger.Warning);
+            Dictionary<string, string> names = SourceBundleHash.CreateBundleNames(inputs, cache);
+            cache.TrySave(cachePath, BuildLogger.Warning);
             string reportPath = Path.Combine(output, YooAssetConfiguration.GetBuildReportFileName(parameters.PackageName, parameters.PackageVersion));
             BuildReport report = BuildReport.Deserialize(File.ReadAllText(reportPath));
             var evidence = new SourceInputsEvidence { PackageName = parameters.PackageName, PackageVersion = parameters.PackageVersion };
@@ -87,7 +101,7 @@ namespace YooAsset.Editor
             FileUtility.WriteAllText(Path.Combine(output, YooAssetConfiguration.GetPackageHashFileName(parameters.PackageName, parameters.PackageVersion)), HashUtility.ComputeFileCrc32(manifestPath));
             BuildReport.Serialize(reportPath, report);
             FileUtility.WriteAllText(Path.Combine(output, EvidenceFileName), JsonUtility.ToJson(evidence, true));
-            BuildLogger.Log($"Source hash names finalized: {names.Count} bundles in '{output}'.");
+            BuildLogger.Log($"Source hash names finalized: {names.Count} bundles in '{output}' (cache hits: {cache.Hits}, computed: {cache.Misses}).");
         }
 
         /// <summary>依赖与引用必须存在映射，错链直接失败。</summary>
